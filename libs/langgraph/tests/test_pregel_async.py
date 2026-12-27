@@ -10098,3 +10098,27 @@ async def test_node_error_handler_handles_subgraph_internal_failure_async() -> N
     assert result["foo"] == "handled_async_subgraph"
     assert captured["from_node_name"] == "subgraph_node"
     assert isinstance(captured["from_node_error"], BaseException)
+    class State(TypedDict):
+        x: int
+
+    def child_node(state: State) -> Command:
+        return Command(graph=Command.PARENT, update={"x": 99})
+
+    sub = StateGraph(State).add_node("c", child_node).add_edge(START, "c").compile()
+
+    seen: list[State] = []
+
+    async def async_router(state: State) -> str:
+        seen.append(state)
+        return END
+
+    parent = (
+        StateGraph(State)
+        .add_node("sub", sub)
+        .add_edge(START, "sub")
+        .add_conditional_edges("sub", async_router)
+        .compile()
+    )
+
+    assert await parent.ainvoke({"x": 1}) == {"x": 99}
+    assert seen == [{"x": 99}]
